@@ -39,6 +39,7 @@ struct PanelView: View {
                         SessionRowView(row: row, texts: model.texts, now: model.now, calendar: model.calendar, showsMessage: true)
                     }
                 }
+                Divider()
             }
 
             section {

@@ -12,10 +12,10 @@ command -v jq || exit 0
 root="${CLAUDEBAR_DIR:-$HOME/Library/Application Support/ClaudeBar}"
 dir="$root/events"
 
-# One jq call for the time and three fields; the unit separator keeps empty fields in place.
+# One jq call for the time and four fields; the unit separator keeps empty fields in place.
 # The time comes first, so a separator inside a field cannot shift it.
-IFS=$'\x1f' read -r now session event type < <(
-    jq -r '[now | floor] + ([.session_id, .hook_event_name, .notification_type] | map(. // "" | tostring)) | map(tostring) | join("\u001f")' <<<"$payload"
+IFS=$'\x1f' read -r now session event type tool < <(
+    jq -r '[now | floor] + ([.session_id, .hook_event_name, .notification_type, .tool_name] | map(. // "" | tostring)) | map(tostring) | join("\u001f")' <<<"$payload"
 )
 # Bash arithmetic would evaluate anything else, including a command in an array index.
 [[ "$now" =~ ^[0-9]+$ ]] || exit 0
@@ -35,6 +35,16 @@ case "$event" in
     SessionEnd) rm -f "$file"; exit 0 ;;
     SessionStart | UserPromptSubmit | PostToolUse) state=working ;;
     Stop) state=done ;;
+    PreToolUse)
+        # A question with answers to choose, or a plan to approve. The session does not wait yet:
+        # a dialog dismissed with Esc sends no event at all, so a wait set here could stay for
+        # hours. Claude Code sends a permission notification if the user has not reacted within
+        # about 6 s; that one makes the session wait, with the question kept here as its text.
+        case "$tool" in
+            AskUserQuestion | ExitPlanMode) state=working ;;
+            *) exit 0 ;;
+        esac
+        ;;
     Notification)
         # The settings matcher already narrows this; the check covers a payload that names its type.
         case "$type" in
@@ -49,6 +59,7 @@ mkdir -p -m 700 "$root" "$dir" || exit 0
 previous=''
 previous_state=''
 previous_at=0
+previous_event=''
 previous_host=''
 # The sandboxed app can write into events/ and this hook runs outside the sandbox. A check
 # before opening could be raced, so the file is opened once without following a symlink and
@@ -56,10 +67,10 @@ previous_host=''
 # the fields the checks below need, cleaned so none can hold a separator, and the record itself.
 if [ -e "$file" ]; then
     raw=$(perl -MFcntl -e 'sysopen(my $f, $ARGV[0], O_RDONLY | O_NOFOLLOW | O_NONBLOCK) or exit; -f $f or exit; read($f, my $b, 65536); print $b' "$file")
-    { IFS=$'\x1f' read -r previous_state previous_at previous_host; IFS= read -r previous; } < <(
+    { IFS=$'\x1f' read -r previous_state previous_at previous_event previous_host; IFS= read -r previous; } < <(
         jq -nrc --arg previous "$raw" '
             $previous | try fromjson catch {} | if type == "object" then . else {} end
-            | "\(.state | if . == "working" or . == "waiting" or . == "done" then . else "" end)\u001f\(.at | if type == "number" and . >= 0 then floor else 0 end)\u001f\(.host | if type == "string" then gsub("[^A-Za-z0-9.-]"; "") else "" end)",
+            | "\(.state | if . == "working" or . == "waiting" or . == "done" then . else "" end)\u001f\(.at | if type == "number" and . >= 0 then floor else 0 end)\u001f\(.event | if type == "string" then gsub("[^A-Za-z]"; "") else "" end)\u001f\(.host | if type == "string" then gsub("[^A-Za-z0-9.-]"; "") else "" end)",
               tojson
         '
     )
@@ -73,7 +84,8 @@ private=false
 
 # Tool calls come in bursts. A session already shown as working only needs its time
 # refreshed now and then, and every write wakes ClaudeBar.
-if [ "$event" == PostToolUse ] && [ "$previous_state" == working ] && [ $((now - previous_at)) -lt 60 ]; then
+# The answer to a question is never skipped, so the kept question does not linger.
+if [ "$event" == PostToolUse ] && [ "$previous_state" == working ] && [ "$previous_event" != PreToolUse ] && [ $((now - previous_at)) -lt 60 ]; then
     exit 0
 fi
 
@@ -126,7 +138,13 @@ record=$(jq -c -e \
         message: (
             if $private then null
             elif $event == "Stop" then (($payload.last_assistant_message // "") | clip)
+            # Claude Code words a question or a plan dialog generically; the question kept by
+            # PreToolUse says what is actually asked.
+            elif $event == "Notification" and $previous.event == "PreToolUse" and ($previous.message // "") != ""
+                and (($payload.message // "") | IN("Claude needs your permission", "Claude Code needs your approval for the plan"))
+                then $previous.message
             elif $event == "Notification" then (($payload.message // "") | clip)
+            elif $event == "PreToolUse" then ((try $payload.tool_input.questions[0].question catch null) // "" | tostring | clip)
             else null end
         )
     }

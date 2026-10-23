@@ -168,6 +168,38 @@ check "a FIFO in place of the record does not hang the hook" 0 "$status"
 # Reading a FIFO that is still there would block, so its type is checked first.
 check "the FIFO is replaced by the record" "regular done" "$(if [ -p "$events/s15.json" ]; then echo fifo; else echo "regular $(field "$events/s15.json" .state)"; fi)"
 
+# A question or a plan waits only once Claude Code notifies about it (after ~6 s without an
+# answer); a dialog dismissed with Esc sends nothing, so waiting at once could stay for hours.
+run hook.sh '{"session_id":"q1","hook_event_name":"SessionStart","cwd":"/x/api"}'
+run hook.sh "$(jq -n '{session_id:"q1",hook_event_name:"PreToolUse",tool_name:"AskUserQuestion",tool_input:{questions:[{question:"Which database?",options:[]}]}}')"
+check "a question alone does not wait yet" "working Which database?" "$(field "$events/q1.json" '"\(.state) \(.message)"')"
+check "the hook prints nothing for it" "" "$output"
+run hook.sh '{"session_id":"q1","hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission"}'
+check "its notification waits, with the question as the text" "waiting Which database?" "$(field "$events/q1.json" '"\(.state) \(.message)"')"
+run hook.sh '{"session_id":"q1","hook_event_name":"PostToolUse","tool_name":"AskUserQuestion"}'
+check "the answer puts the session back to work and drops the question" "working null" "$(field "$events/q1.json" '"\(.state) \(.message)"')"
+run hook.sh "$(jq -n '{session_id:"q1",hook_event_name:"PreToolUse",tool_name:"AskUserQuestion",tool_input:{questions:[{question:"Which cache?"}]}}')"
+run hook.sh '{"session_id":"q1","hook_event_name":"PostToolUse","tool_name":"AskUserQuestion"}'
+check "a quick answer is never skipped by the tool call throttle" "PostToolUse null" "$(field "$events/q1.json" '"\(.event) \(.message)"')"
+run hook.sh "$(jq -n '{session_id:"q1",hook_event_name:"PreToolUse",tool_name:"AskUserQuestion",tool_input:{questions:[{question:"Dismissed?"}]}}')"
+run hook.sh '{"session_id":"q1","hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission to use Bash"}'
+check "a later different prompt keeps its own text" "waiting Claude needs your permission to use Bash" "$(field "$events/q1.json" '"\(.state) \(.message)"')"
+run hook.sh '{"session_id":"q1","hook_event_name":"UserPromptSubmit"}'
+run hook.sh '{"session_id":"q1","hook_event_name":"PreToolUse","tool_name":"ExitPlanMode","tool_input":{"plan":"Step one"}}'
+run hook.sh '{"session_id":"q1","hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude Code needs your approval for the plan"}'
+check "a plan waits with its own text, not the plan" "waiting Claude Code needs your approval for the plan" "$(field "$events/q1.json" '"\(.state) \(.message)"')"
+run hook.sh '{"session_id":"q2","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}'
+check "other tools write nothing" no "$([ -e "$events/q2.json" ] && echo yes || echo no)"
+for shape in '"odd"' '[{"question":7}]' '[{}]' 'null'; do
+    run hook.sh "{\"session_id\":\"q3\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":$shape}}"
+    check "questions as $shape still records the session" working "$(field "$events/q3.json" .state)"
+done
+: >"$events/private-mode"
+run hook.sh "$(jq -n '{session_id:"q4",hook_event_name:"PreToolUse",tool_name:"AskUserQuestion",tool_input:{questions:[{question:"Secret question?"}]}}')"
+run hook.sh '{"session_id":"q4","hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission"}'
+check "private mode stores no question" "waiting null" "$(field "$events/q4.json" '"\(.state) \(.message)"')"
+rm -f "$events/private-mode"
+
 # Limits > Turn on in Settings leaves a request that the next hook event hands to configure.sh.
 mkdir -p "$CLAUDEBAR_DIR/bin"
 printf '#!/bin/bash\necho "$@" >>"%s/configure-calls"\n' "$CLAUDEBAR_DIR" >"$CLAUDEBAR_DIR/bin/configure.sh"

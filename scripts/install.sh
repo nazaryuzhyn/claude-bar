@@ -25,6 +25,14 @@ echo "Installed to $bin"
 
 echo "==> Connecting Claude Code"
 ./configure.sh install
+# Other profiles connected earlier get the same update.
+profiles=''
+[ -f "$root/profiles" ] && profiles=$(cat "$root/profiles")
+while IFS= read -r config; do
+    if [ -n "$config" ] && [ "$config" != "$HOME/.claude" ] && [ -d "$config" ]; then
+        CLAUDE_CONFIG_DIR="$config" ./configure.sh install
+    fi
+done <<<"$profiles"
 
 open -g "$HOME/Applications/ClaudeBar.app"
 cat <<'EOF'

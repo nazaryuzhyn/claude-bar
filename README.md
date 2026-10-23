@@ -28,9 +28,9 @@ You run several Claude Code sessions, switch to another window, and miss the one
 
 - **Limits at a glance.** The 5-hour and weekly windows, with the share used, the reset time and the time left.
 - **Pace, not just a percentage.** A tick on each bar marks how much of the window's time has passed. If usage runs 10 points or more ahead of it, the bar turns amber: at this rate you will hit the limit before it resets. At 90% it turns red.
-- **A menu bar that tells you what matters.** <picture><source media="(prefers-color-scheme: dark)" srcset="assets/label-dark.png"><img src="assets/label-light.png" height="20" alt="Menu bar label: 75% and an amber badge with 1"></picture> shows the busier window's percentage, plus an amber badge with the number of sessions waiting for you.
+- **A menu bar that tells you what matters.** <picture><source media="(prefers-color-scheme: dark)" srcset="assets/label-dark.png"><img src="assets/label-light.png" height="20" alt="Menu bar label: the Claude mark with an amber dot, and 75%"></picture> shows the busier window's percentage, and an amber dot on the Claude mark while a session waits for you.
 - **Every session in one place.** Working, waiting or done, under the names Claude Code gives them. Waiting sessions come first, with the question they are asking.
-- **Alerts that know when to keep quiet.** A sound and a banner when a session finishes or needs your permission, with different sounds for the two. No banner while you are already in that session's app (Terminal, iTerm2, VS Code, a JetBrains IDE…); the sound still plays.
+- **Alerts that know when to keep quiet.** A sound and a banner when a session finishes, or needs you: a permission to grant, a question with answers to choose, or a plan to approve. Different sounds for the two. No banner while you are already in that session's app (Terminal, iTerm2, VS Code, a JetBrains IDE…); the sound still plays.
 - **Limit warning.** One alert per window when usage passes 80% (adjustable from 50% to 100%).
 - **Featherweight.** No polling. ClaudeBar wakes on file changes and at the exact moments something changes (a reset, a session going stale), and sleeps otherwise: about 15 MB of memory and practically no CPU.
 - **Private by design.** Sandboxed, with no network access. It never reads prompts, transcripts or credentials. **Private mode** goes further: no text from Claude and no session names in banners, the panel or stored files.
@@ -95,7 +95,7 @@ Claude Code already knows everything ClaudeBar shows. Two small shell scripts pa
 | Script | Runs | Writes | Contents |
 | --- | --- | --- | --- |
 | `statusline-bridge.sh` | in the background on each status line refresh | `limits/<session_id>.json` | rate limits, the session's name and cost |
-| `hook.sh` | as an async hook on session start, prompt, tool use, stop, permission request and session end | `events/<session_id>.json` | state (working, waiting, done), project folder, app, up to 150 characters of the last message |
+| `hook.sh` | as an async hook on session start, prompt, tool use, stop, permission request, a question or plan for you, and session end | `events/<session_id>.json` | state (working, waiting, done), project folder, app, up to 150 characters of the last message |
 
 Both folders live in `~/Library/Application Support/ClaudeBar/`. Every session writes only its own file, so concurrent sessions never collide. The app watches the folders with a file system event source, reads them only when something changes, and takes each limit from the newest window across all sessions.
 

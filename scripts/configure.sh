@@ -139,8 +139,10 @@ if [ "$action" == add-statusline ]; then
 elif [ "$action" == install ]; then
     updated=$(jq --arg hook "$hook" '
         def ours: any(.hooks[]?; (.command // "") | tostring | contains("ClaudeBar/bin/hook.sh"));
+        # An existing entry of ClaudeBar gets the current matcher, so a changed one reaches old installs.
         def add($event; $matcher):
-            if any(.hooks[$event][]?; ours) then .
+            if any(.hooks[$event][]?; ours) then
+                .hooks[$event] |= map(if ours then (if $matcher then .matcher = $matcher else del(.matcher) end) else . end)
             else .hooks[$event] = ((.hooks[$event] // []) + [
                 {hooks: [{type: "command", command: $hook, async: true}]}
                 + (if $matcher then {matcher: $matcher} else {} end)
@@ -152,6 +154,7 @@ elif [ "$action" == install ]; then
         | add("Stop"; null)
         | add("SessionEnd"; null)
         | add("Notification"; "permission_prompt|elicitation_dialog")
+        | add("PreToolUse"; "AskUserQuestion|ExitPlanMode")
     ' <<<"$current")
 
     if [[ "$status_command" == *ClaudeBar/bin/statusline.sh* ]]; then

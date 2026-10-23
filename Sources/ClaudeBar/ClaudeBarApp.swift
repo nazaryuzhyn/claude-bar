@@ -38,17 +38,23 @@ enum Snapshot {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let model = AppModel()
         model.reload()
-        for (name, scheme, background) in [("light", ColorScheme.light, Color(white: 0.95)), ("dark", .dark, Color(white: 0.17))] {
-            write(PanelView(model: model, fitsWindow: false).background(background).environment(\.colorScheme, scheme), to: folder.appendingPathComponent("panel-\(name).png"))
-            write(MenuBarLabel(model: model).padding(6).background(background).environment(\.colorScheme, scheme), to: folder.appendingPathComponent("label-\(name).png"))
-            write(SettingsPage(model: model) {}.frame(width: 320).background(background).environment(\.colorScheme, scheme), to: folder.appendingPathComponent("settings-\(name).png"))
+        let looks: [(String, ColorScheme, NSAppearance.Name, Color)] = [("light", .light, .aqua, Color(white: 0.95)), ("dark", .dark, .darkAqua, Color(white: 0.17))]
+        for (name, scheme, appearance, background) in looks {
+            let appearance = NSAppearance(named: appearance) ?? NSAppearance.currentDrawing()
+            write(PanelView(model: model, fitsWindow: false).background(background).environment(\.colorScheme, scheme), in: appearance, to: folder.appendingPathComponent("panel-\(name).png"))
+            write(MenuBarLabel(model: model).padding(6).background(background).environment(\.colorScheme, scheme), in: appearance, to: folder.appendingPathComponent("label-\(name).png"))
+            write(SettingsPage(model: model) {}.frame(width: 320).background(background).environment(\.colorScheme, scheme), in: appearance, to: folder.appendingPathComponent("settings-\(name).png"))
         }
     }
 
-    private static func write(_ view: some View, to url: URL) {
+    /// AppKit drawing inside the views (the mark with its dot) resolves colours against the
+    /// current drawing appearance, not SwiftUI's colour scheme, so both are set.
+    private static func write(_ view: some View, in appearance: NSAppearance, to url: URL) {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
-        guard let image = renderer.cgImage else { return }
+        var rendered: CGImage?
+        appearance.performAsCurrentDrawingAppearance { rendered = renderer.cgImage }
+        guard let image = rendered else { return }
         let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
         try? png?.write(to: url)
     }

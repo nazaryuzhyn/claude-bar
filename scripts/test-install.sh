@@ -37,7 +37,8 @@ backups() { find "$HOME/.claude" -name 'settings.json.claudebar-backup-*' | wc -
 # A fresh Claude Code: no settings.json yet.
 output=$(./configure.sh install 2>&1)
 check "install on a fresh setup exits 0" 0 "$?"
-check "hooks for six events" 6 "$(jq "$ours" "$settings")"
+check "hooks for seven events" 7 "$(jq "$ours" "$settings")"
+check "the question hook is narrowed to questions and plans" "AskUserQuestion|ExitPlanMode" "$(jq -r '.hooks.PreToolUse[0].matcher' "$settings")"
 check "the notification hook is narrowed to prompts" "permission_prompt|elicitation_dialog" "$(jq -r '.hooks.Notification[0].matcher' "$settings")"
 check "hooks are async" true "$(jq '[.hooks[][].hooks[].async] | all' "$settings")"
 check "no status line is added where there was none" false "$(jq 'has("statusLine")' "$settings")"
@@ -143,7 +144,7 @@ mv "$settings" "$HOME/dotfiles/settings.json"
 ln -s "$HOME/dotfiles/settings.json" "$settings"
 configure install
 check "a symlinked settings.json stays a symlink" link "$([ -L "$settings" ] && echo link || echo file)"
-check "the file it points to gets the hooks" 6 "$(jq "$ours" "$HOME/dotfiles/settings.json")"
+check "the file it points to gets the hooks" 7 "$(jq "$ours" "$HOME/dotfiles/settings.json")"
 configure uninstall
 check "uninstall goes through the symlink too" 0 "$(jq "$ours" "$HOME/dotfiles/settings.json")"
 rm -f "$settings"
@@ -222,6 +223,14 @@ output=$(./configure.sh install 2>&1)
 check "a broken drop-in leaves the other warnings" 1 "$(grep -c 'allows only its own hooks' <<<"$output")"
 rm -rf "$CLAUDEBAR_MANAGED_DIR"
 configure uninstall
+
+# An entry of ClaudeBar from an older install gets the current matcher.
+jq -n --arg hook "\"$root/bin/hook.sh\"" '{hooks: {PreToolUse: [{matcher: "AskUserQuestion", hooks: [{type: "command", command: $hook, async: true}]}]}}' >"$settings"
+configure install
+check "an older matcher of ClaudeBar is brought up to date" "AskUserQuestion|ExitPlanMode" "$(jq -r '.hooks.PreToolUse[0].matcher' "$settings")"
+check "and no second entry is added" 1 "$(jq '.hooks.PreToolUse | length' "$settings")"
+configure uninstall
+rm -f "$settings"
 
 # Limits > Turn on in Settings: the app leaves a request, the next hook event adds the status line.
 rm -f "$settings"
