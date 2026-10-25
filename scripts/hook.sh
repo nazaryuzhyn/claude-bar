@@ -89,26 +89,37 @@ if [ "$event" == PostToolUse ] && [ "$previous_state" == working ] && [ "$previo
     exit 0
 fi
 
-# The app the session runs in (PhpStorm, VS Code, Terminal…), found once by walking up
-# the process tree: ClaudeBar shows no banner while that app is in front.
-host_bundle_id() {
-    local pid=$PPID parent command level
+# The app the session runs in (PhpStorm, VS Code, Terminal…) and the terminal Claude Code
+# runs on, found once by walking up the process tree: ClaudeBar shows no banner while that app
+# is in front, and a click on the session brings it forward, in Terminal and iTerm2 its tab.
+session_origin() {
+    local pid=$PPID parent tty command level terminal=''
     for level in 1 2 3 4 5 6 7 8 9 10 11 12; do
-        read -r parent command < <(ps -o ppid=,comm= -p "$pid") || return
+        read -r parent tty command < <(ps -o ppid=,tty=,comm= -p "$pid") || return
+        [ -z "$terminal" ] && [ "$tty" != '??' ] && terminal=$tty
         case "$command" in
             *.app/*)
-                /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${command%%.app/*}.app/Contents/Info.plist"
+                printf '%s\x1f%s\n' "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${command%%.app/*}.app/Contents/Info.plist")" "$terminal"
                 return
                 ;;
         esac
-        [ "${parent:-0}" -gt 1 ] || return
+        if [ "${parent:-0}" -le 1 ]; then
+            # iTerm2 keeps its shells under a server process outside the app, so they survive a
+            # restart of it; iTerm2 names itself to them.
+            [ "${TERM_PROGRAM:-}" == iTerm.app ] && printf 'com.googlecode.iterm2\x1f%s\n' "$terminal"
+            return
+        fi
         pid=$parent
     done
 }
 host=''
+tty=''
 if [ "$event" == SessionStart ] || { [ -z "$previous_host" ] && [ "$event" != PostToolUse ]; }; then
-    host=$(host_bundle_id 2>/dev/null)
+    origin=$(session_origin 2>/dev/null)
+    host=${origin%%$'\x1f'*}
+    tty=${origin#*$'\x1f'}
     [[ "$host" =~ ^[A-Za-z0-9.-]+$ ]] || host=''
+    [[ "$tty" =~ ^ttys[0-9]+$ ]] || tty=''
 fi
 
 # The payload goes in on stdin: on the command line a large one would exceed ARG_MAX.
@@ -118,6 +129,7 @@ record=$(jq -c -e \
     --arg event "$event" \
     --arg project "${CLAUDE_PROJECT_DIR:-}" \
     --arg host "$host" \
+    --arg tty "$tty" \
     --argjson private "$private" \
     --argjson at "$now" '
     def clip: gsub("[\r\n]+"; " ") | .[0:150];
@@ -134,7 +146,9 @@ record=$(jq -c -e \
             elif $event == "SessionStart" then ($payload.session_title // $previous.title)
             else $previous.title end
         ),
-        host: (if $host != "" then $host else $previous.host end),
+        # Found together; kept from before only in a form the app can read.
+        host: (if $host != "" then $host else ($previous.host | strings) // null end),
+        tty: (if $host != "" then $tty else ($previous.tty | strings | select(test("^ttys[0-9]+$"))) // null end),
         message: (
             if $private then null
             elif $event == "Stop" then (($payload.last_assistant_message // "") | clip)

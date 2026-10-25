@@ -13,6 +13,7 @@ public struct SessionRow: Equatable, Sendable, Identifiable {
     public let freshness: SessionFreshness
     public let message: String?
     public let at: Date
+    public var origin: SessionOrigin? = nil
 }
 
 /// What the panel lists: every waiting session, then the most recently active of the rest.
@@ -96,7 +97,8 @@ public enum SessionList {
             state: record.state,
             freshness: freshness,
             message: record.message,
-            at: record.at
+            at: record.at,
+            origin: record.origin
         )
     }
 }

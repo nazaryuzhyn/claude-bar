@@ -23,6 +23,13 @@ mkdir -p -m 700 "$root" "$bin"
 install -m 700 hook.sh statusline-bridge.sh statusline.sh configure.sh "$bin/"
 echo "Installed to $bin"
 
+# The sandboxed app may run scripts only from this folder, which it cannot change itself.
+echo "==> Installing the scripts that bring a session's tab forward"
+scripts="$HOME/Library/Application Scripts/local.claudebar.menubar"
+mkdir -p -m 700 "$scripts"
+install -m 600 terminal-tab.applescript iterm-tab.applescript "$scripts/"
+echo "Installed to $scripts"
+
 echo "==> Connecting Claude Code"
 ./configure.sh install
 # Other profiles connected earlier get the same update.

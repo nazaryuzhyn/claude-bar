@@ -19,6 +19,8 @@ final class Notifier: NSObject {
     }
 
     private(set) var permission: Permission = .unknown
+    /// A click on a session's banner, with the session's id.
+    @ObservationIgnored var onOpenSession: ((String) -> Void)?
     @ObservationIgnored private var gate = SoundGate()
     @ObservationIgnored private let center: UNUserNotificationCenter? =
         Bundle.main.bundleIdentifier == nil ? nil : UNUserNotificationCenter.current()
@@ -60,7 +62,7 @@ final class Notifier: NSObject {
     func removeSessionNotices() {
         guard let center else { return }
         Task {
-            let ids = await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix("session:") }
+            let ids = await center.deliveredNotifications().map(\.request.identifier).filter { NoticePolicy.session(ofNoticeID: $0) != nil }
             center.removeDeliveredNotifications(withIdentifiers: ids)
         }
     }
@@ -115,5 +117,14 @@ extension Notifier: UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         [.banner, .sound, .list]
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse
+    ) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let session = NoticePolicy.session(ofNoticeID: response.notification.request.identifier) else { return }
+        await MainActor.run { onOpenSession?(session) }
     }
 }

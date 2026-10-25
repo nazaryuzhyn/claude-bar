@@ -130,6 +130,7 @@ public struct Texts: Equatable, Sendable {
     public func moreSessions(_ count: Int) -> String {
         pick("Ще \(count)", "\(count) more")
     }
+    public var showLess: String { pick("Згорнути", "Show less") }
 
     /// Next to the big percentage, which alone could read as what is left.
     public var usedCaption: String { pick("використано", "used") }
@@ -195,6 +196,9 @@ public struct Texts: Equatable, Sendable {
     public var languageSetting: String { pick("Мова", "Language") }
     public var privateMode: String { pick("Приватний режим", "Private mode") }
     public var privateModeNote: String { pick("Без тексту від Claude і назв сесій у банерах, панелі та збережених файлах.", "No text from Claude and no session names in banners, the panel or stored files.") }
+    public var jumpToSessions: String { pick("Перехід до сесії", "Jump to session") }
+    public var jumpToSessionsNote: String { pick("Клік по сесії в панелі чи по її банеру відкриває програму сесії, у Terminal та iTerm2 — саму вкладку. Для вкладки macOS один раз попросить дозвіл.", "Clicking a session in the panel or its banner brings its app forward, in Terminal and iTerm2 the very tab. For the tab, macOS asks for permission once.") }
+    public var openSessionHint: String { pick("Відкриває програму сесії", "Brings the session's app forward") }
     public var testNotice: String { pick("Перевірити звук і банер", "Test sound and banner") }
 
     public func thresholdSetting(_ percent: Double) -> String {

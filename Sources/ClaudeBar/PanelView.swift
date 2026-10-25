@@ -36,7 +36,7 @@ struct PanelView: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                     ForEach(sessions.waiting) { row in
-                        SessionRowView(row: row, texts: model.texts, now: model.now, calendar: model.calendar, showsMessage: true)
+                        sessionRow(row, showsMessage: true)
                     }
                 }
                 Divider()
@@ -55,13 +55,13 @@ struct PanelView: View {
                             .foregroundStyle(.secondary)
                     }
                 } else {
-                    ForEach(sessions.recent) { row in
-                        SessionRowView(row: row, texts: model.texts, now: model.now, calendar: model.calendar, showsMessage: false)
-                    }
+                    recentRows(sessions.recent)
                     if sessions.moreCount > 0 {
-                        Text(model.texts.moreSessions(sessions.moreCount))
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                        Button(model.texts.moreSessions(sessions.moreCount)) { model.showsAllSessions = true }
+                            .buttonStyle(ActionButtonStyle(size: 11))
+                    } else if model.showsAllSessions, sessions.recent.count > SessionList.recentLimit {
+                        Button(model.texts.showLess) { model.showsAllSessions = false }
+                            .buttonStyle(ActionButtonStyle(size: 11))
                     }
                 }
             }
@@ -83,6 +83,44 @@ struct PanelView: View {
                 }
                 .buttonStyle(ActionButtonStyle())
             }
+        }
+    }
+
+    /// A long list scrolls instead of growing the panel past the screen.
+    @ViewBuilder
+    private func recentRows(_ rows: [SessionRow]) -> some View {
+        let list = VStack(alignment: .leading, spacing: 10) {
+            ForEach(rows) { row in
+                sessionRow(row, showsMessage: false)
+            }
+        }
+        if rows.count > Self.rowsBeforeScrolling {
+            // Room inside for the hover highlight, which reaches past each row; half of the next
+            // row shows, so the list reads as one that scrolls.
+            ScrollView {
+                list.padding(.horizontal, 5).padding(.vertical, 2)
+            }
+            .padding(.horizontal, -5)
+            .frame(height: CGFloat(Self.rowsBeforeScrolling) * Self.rowPitch + Self.rowPitch / 2)
+        } else {
+            list
+        }
+    }
+
+    private static let rowsBeforeScrolling = 10
+    /// A 16-point row and the list's spacing of 10.
+    private static let rowPitch: CGFloat = 26
+
+    /// A row whose app is known takes the user there.
+    @ViewBuilder
+    private func sessionRow(_ row: SessionRow, showsMessage: Bool) -> some View {
+        let view = SessionRowView(row: row, texts: model.texts, now: model.now, calendar: model.calendar, showsMessage: showsMessage)
+        if model.jumpsToSessions, let origin = row.origin {
+            Button { SessionOpener.open(origin) } label: { view }
+                .buttonStyle(ActionButtonStyle())
+                .accessibilityHint(model.texts.openSessionHint)
+        } else {
+            view
         }
     }
 
@@ -340,13 +378,65 @@ struct PanelVisibility: NSViewRepresentable {
 }
 
 /// Panel actions in the primary text colour: the borderless style draws them grey in a
-/// menu bar window, where they read as disabled.
+/// menu bar window, where they read as disabled. A pointing hand and a soft highlight on hover
+/// show that they are buttons.
 struct ActionButtonStyle: ButtonStyle {
+    var size: CGFloat = 13
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13))
-            .foregroundStyle(.primary)
-            .opacity(configuration.isPressed ? 0.6 : 1)
+        HoverHighlight {
+            configuration.label
+                .font(.system(size: size))
+                .foregroundStyle(.primary)
+                .opacity(configuration.isPressed ? 0.6 : 1)
+        }
+    }
+}
+
+/// View state such as hover or a shown popover. `@State` is a macro whose plugin Command Line
+/// Tools lack (see ClaudeBarApp), so it lives in a `@StateObject`.
+final class Flag: ObservableObject {
+    @Published var isOn = false
+}
+
+/// The highlight sits outside the content's own frame, so a hovered button does not move.
+struct HoverHighlight<Content: View>: View {
+    @StateObject private var hover = Flag()
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(hover.isOn ? 0.09 : 0)))
+            .padding(.horizontal, -5)
+            .padding(.vertical, -2)
             .contentShape(Rectangle())
+            .onHover { hover.isOn = $0 }
+            .pointingHand()
+    }
+}
+
+extension View {
+    /// The link pointer on hover. macOS 14 has no pointer style, so the cursor is set on every
+    /// move instead: a push would stay on the stack when a click removes the view before the
+    /// pointer leaves it.
+    func pointingHand() -> some View {
+        modifier(PointingHand())
+    }
+}
+
+private struct PointingHand: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content.pointerStyle(.link)
+        } else {
+            content.onContinuousHover { phase in
+                switch phase {
+                case .active: NSCursor.pointingHand.set()
+                case .ended: NSCursor.arrow.set()
+                }
+            }
+        }
     }
 }

@@ -32,9 +32,10 @@ func event(
     cwd: String? = "/Users/me/Projects/\(UUID().uuidString.prefix(4))",
     title: String? = nil,
     message: String? = nil,
-    host: String? = nil
+    host: String? = nil,
+    tty: String? = nil
 ) -> EventRecord {
-    EventRecord(sessionID: session, state: state, cwd: cwd, title: title, message: message, event: "Test", at: at, host: host)
+    EventRecord(sessionID: session, state: state, cwd: cwd, title: title, message: message, event: "Test", at: at, host: host, tty: tty)
 }
 
 extension Date {

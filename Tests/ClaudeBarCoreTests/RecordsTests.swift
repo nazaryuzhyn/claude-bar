@@ -60,6 +60,25 @@ struct RecordsTests {
         #expect(SessionList.displayName(of: record) == "web")
     }
 
+    @Test func redactedKeepsWhereTheSessionRuns() {
+        let record = event("a", .done, title: "Secret plan", host: "com.apple.Terminal", tty: "ttys003").redacted
+
+        #expect(record.origin == SessionOrigin(host: "com.apple.Terminal", tty: "ttys003"))
+    }
+
+    @Test func eventRecordWithTheTerminalItRunsOn() throws {
+        let record = try decode(EventRecord.self, """
+        {"session_id": "abc", "state": "working", "event": "SessionStart", "at": 1760352000,
+         "host": "com.apple.Terminal", "tty": "ttys003"}
+        """)
+
+        #expect(record.origin == SessionOrigin(host: "com.apple.Terminal", tty: "ttys003"))
+    }
+
+    @Test func aSessionWithoutItsAppLeadsNowhere() {
+        #expect(event("a", .done, tty: "ttys003").origin == nil)
+    }
+
     @Test func limitsRecordWithOneWindow() throws {
         let record = try decode(LimitsRecord.self, """
         {"session_id": "abc", "observed_at": 1760352000,

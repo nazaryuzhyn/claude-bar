@@ -30,6 +30,7 @@ You run several Claude Code sessions, switch to another window, and miss the one
 - **Pace, not just a percentage.** A tick on each bar marks how much of the window's time has passed. If usage runs 10 points or more ahead of it, the bar turns amber: at this rate you will hit the limit before it resets. At 90% it turns red.
 - **A menu bar that tells you what matters.** <picture><source media="(prefers-color-scheme: dark)" srcset="assets/label-dark.png"><img src="assets/label-light.png" height="20" alt="Menu bar label: the Claude mark with an amber dot, and 75%"></picture> shows the busier window's percentage, and an amber dot on the Claude mark while a session waits for you.
 - **Every session in one place.** Working, waiting or done, under the names Claude Code gives them. Waiting sessions come first, with the question they are asking.
+- **Back to the session in one click.** Turn on **Jump to session** in Settings, then click a session in the panel, or its banner, and its app comes forward: the IDE, VS Code, Terminal. In Terminal and iTerm2 it is the very tab. Nothing runs in the background for this: the app and the terminal are noted once, when the session starts.
 - **Alerts that know when to keep quiet.** A sound and a banner when a session finishes, or needs you: a permission to grant, a question with answers to choose, or a plan to approve. Different sounds for the two. No banner while you are already in that session's app (Terminal, iTerm2, VS Code, a JetBrains IDE…); the sound still plays.
 - **Limit warning.** One alert per window when usage passes 80% (adjustable from 50% to 100%).
 - **Featherweight.** No polling. ClaudeBar wakes on file changes and at the exact moments something changes (a reset, a session going stale), and sleeps otherwise: about 15 MB of memory and practically no CPU.
@@ -58,7 +59,7 @@ The script:
 
 1. runs the tests of the scripts Claude Code will execute and of the installer itself, and stops if any fails;
 2. builds `ClaudeBar.app`, signs it locally and installs it to `~/Applications`;
-3. copies the hook and the status line scripts to `~/Library/Application Support/ClaudeBar/bin`;
+3. copies the hook and the status line scripts to `~/Library/Application Support/ClaudeBar/bin`, and the two scripts that bring a Terminal or iTerm2 tab forward to `~/Library/Application Scripts/local.claudebar.menubar`;
 4. adds ClaudeBar's hooks to `~/.claude/settings.json` (backing the file up first) and connects the status line:
    - you have one: ClaudeBar's script passes the data on to yours, so it shows exactly what it showed before;
    - you have none: none is added. You get sessions and alerts, and the panel says limits need a status line. To see limits, click **Limits → Turn on** in Settings: with your next action in Claude Code, ClaudeBar adds a minimal status line (model and folder). Or make your own with `/statusline` in Claude Code and run `scripts/install.sh` again;
@@ -74,7 +75,7 @@ There are no prebuilt binaries: the app is built and signed on your Mac, so Gate
 
 **Update:** `git pull && scripts/install.sh`. Running it again is safe; nothing is added twice.
 
-**Uninstall:** `scripts/uninstall.sh`. It removes ClaudeBar's hooks from every profile it was connected to, restores your previous status lines, deletes the app and its data. macOS keeps the sandbox folder `~/Library/Containers/local.claudebar.menubar` (delete it in Finder) and, if you enabled it, the login item.
+**Uninstall:** `scripts/uninstall.sh`. It removes ClaudeBar's hooks from every profile it was connected to, restores your previous status lines, deletes the app, its data and the tab scripts. macOS keeps the sandbox folder `~/Library/Containers/local.claudebar.menubar` (delete it in Finder) and, if you enabled it, the login item.
 
 ## How it works
 
@@ -95,7 +96,7 @@ Claude Code already knows everything ClaudeBar shows. Two small shell scripts pa
 | Script | Runs | Writes | Contents |
 | --- | --- | --- | --- |
 | `statusline-bridge.sh` | in the background on each status line refresh | `limits/<session_id>.json` | rate limits, the session's name and cost |
-| `hook.sh` | as an async hook on session start, prompt, tool use, stop, permission request, a question or plan for you, and session end | `events/<session_id>.json` | state (working, waiting, done), project folder, app, up to 150 characters of the last message |
+| `hook.sh` | as an async hook on session start, prompt, tool use, stop, permission request, a question or plan for you, and session end | `events/<session_id>.json` | state (working, waiting, done), project folder, app and terminal (`ttys003`), up to 150 characters of the last message |
 
 Both folders live in `~/Library/Application Support/ClaudeBar/`. Every session writes only its own file, so concurrent sessions never collide. The app watches the folders with a file system event source, reads them only when something changes, and takes each limit from the newest window across all sessions.
 
@@ -104,6 +105,7 @@ Both folders live in `~/Library/Application Support/ClaudeBar/`. Every session w
 Click the menu bar item, then **Settings**:
 
 - **Sound** and **Banners**, separately;
+- **Jump to session**, off by default: a click on a session or its banner brings its app forward, in Terminal and iTerm2 the very tab. For the tab, macOS asks whether ClaudeBar may control Terminal or iTerm2;
 - **Warn when N% is used**, the threshold for the limit warning;
 - **Launch at login**;
 - **Private mode**: no text from Claude and no session names, anywhere ClaudeBar shows or keeps them;
@@ -114,7 +116,7 @@ Click the menu bar item, then **Settings**:
 
 ## Privacy and security
 
-- **Sandboxed app, no network.** It can read and write only `limits/` and `events/`, not even the scripts in `bin/`.
+- **Sandboxed app, no network.** It can read and write only `limits/` and `events/`, not even the scripts in `bin/`. It sends no Apple events itself: to bring a Terminal or iTerm2 tab forward, it runs one of the two scripts the installer put in `~/Library/Application Scripts/local.claudebar.menubar`, a folder the app can read but not change.
 - **Minimal data.** No prompts, tool arguments, transcripts or credentials are stored. A message is cut to 150 characters. Files older than 48 hours are deleted.
 - **Hooks that stay out of the way.** They run asynchronously, print nothing, always exit 0, and the session id must match `[A-Za-z0-9_-]+` before it becomes a file name.
 - **Scripts that do not trust their input.** Data reaches `jq` only on stdin or as jq arguments, never through `eval` or shell arithmetic. Temporary files live where the sandboxed app cannot reach, and symlinks in the data folders are never followed.
@@ -160,7 +162,7 @@ CLAUDE_CONFIG_DIR=~/.claude-work scripts/configure.sh install
 
 Each profile keeps its own status line. Sessions from both appear in one list. Limits never mix: the panel shows each profile's limits under its name, the menu bar shows the most used one, and limit warnings name the profile and are counted per profile. `scripts/uninstall.sh` disconnects every profile.
 
-**What stays on disk.** `~/Library/Application Support/ClaudeBar/` holds, per session: the state, the project folder, the app it runs in, the session name and up to 150 characters of the last message (both left out in private mode), the limits and the cost. Files are readable only by you and are deleted after 48 hours. To keep them out of Time Machine as well: `tmutil addexclusion ~/Library/Application\ Support/ClaudeBar`.
+**What stays on disk.** `~/Library/Application Support/ClaudeBar/` holds, per session: the state, the project folder, the app and terminal it runs in, the session name and up to 150 characters of the last message (both left out in private mode), the limits and the cost. Files are readable only by you and are deleted after 48 hours. To keep them out of Time Machine as well: `tmutil addexclusion ~/Library/Application\ Support/ClaudeBar`.
 
 ## Troubleshooting
 
@@ -171,6 +173,7 @@ Each profile keeps its own status line. Sessions from both appear in one list. L
 | "No session events arrive" | Limits come in but hook events do not: a company policy most likely allows only its own hooks. See [Using ClaudeBar at work](#using-claudebar-at-work). |
 | Only today's cost, no limits | Your plan's status line reports no limits. See [Using ClaudeBar at work](#using-claudebar-at-work). |
 | No banners | **System Settings → Notifications → ClaudeBar**. Banners are also skipped while the session's app is in front. |
+| A click brings the app forward but not the tab | Tabs are selected in Terminal and iTerm2 only. Check **System Settings → Privacy & Security → Automation → ClaudeBar**, and that `~/Library/Application Scripts/local.claudebar.menubar` holds the tab scripts (`scripts/install.sh` puts them there). A session started before ClaudeBar learned its terminal gets it on its next start or `/resume`. |
 | Two sounds | See the tip on `preferredNotifChannel` above. |
 | Anything else | `log stream --level debug --predicate 'subsystem == "local.claudebar"'` shows every read, notification decision and wake-up. |
 

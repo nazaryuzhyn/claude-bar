@@ -11,5 +11,10 @@
         <string>/Library/Application Support/ClaudeBar/limits/</string>
         <string>/Library/Application Support/ClaudeBar/events/</string>
     </array>
+    <!-- No sandbox exception for Apple events: the app sends none itself. The tab scripts that
+         install.sh puts in Application Scripts run outside the sandbox. This hardened-runtime
+         entitlement is kept in case macOS checks ClaudeBar for their events. -->
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
 </dict>
 </plist>

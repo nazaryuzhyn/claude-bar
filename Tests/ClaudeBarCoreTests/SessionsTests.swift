@@ -47,6 +47,21 @@ struct SessionListTests {
         #expect(panel.moreCount == 2)
     }
 
+    @Test func theExpandedPanelListsEverySession() {
+        let records = (0..<7).map { event("s\($0)", .done, at: noon.adding(minutes: Double(-$0))) }
+
+        let panel = SessionList.panel(from: SessionList.rows(from: records, now: noon), limit: .max)
+
+        #expect(panel.recent.count == 7)
+        #expect(panel.moreCount == 0)
+    }
+
+    @Test func aRowKnowsWhereItsSessionRuns() {
+        let rows = SessionList.rows(from: [event("a", .done, host: "com.apple.Terminal", tty: "ttys003")], now: noon)
+
+        #expect(rows.first?.origin == SessionOrigin(host: "com.apple.Terminal", tty: "ttys003"))
+    }
+
     @Test func panelWithFewSessionsHasNothingMore() {
         let panel = SessionList.panel(from: SessionList.rows(from: [event("a", .working), event("b", .done)], now: noon))
 

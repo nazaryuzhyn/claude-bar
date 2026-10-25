@@ -60,6 +60,48 @@ run hook.sh '{"session_id":"s7","hook_event_name":"UserPromptSubmit","cwd":"/Use
 jq '.host = "com.example.Terminal"' "$events/s7.json" >"$events/s7.tmpjson" && mv "$events/s7.tmpjson" "$events/s7.json"
 run hook.sh '{"session_id":"s7","hook_event_name":"Stop","cwd":"/Users/me/web","last_assistant_message":"ok"}'
 check "a known host is kept, not looked up again" com.example.Terminal "$(field "$events/s7.json" .host)"
+check "tty is a terminal name or absent" true "$(field "$events/s1.json" '(.tty // "") | test("^(ttys[0-9]+)?$")')"
+
+# A stand-in ps for the walk up the process tree, from the hook's parent: a shell without a
+# terminal, claude on $FAKE_TTY, then $FAKE_TOP, whose parent is launchd.
+fakebin="$CLAUDEBAR_DIR/fakebin"
+mkdir -p "$fakebin"
+cat >"$fakebin/ps" <<'PS'
+#!/bin/bash
+case "${!#}" in
+    4242) echo "1 ?? $FAKE_TOP" ;;
+    4241) echo "4242 $FAKE_TTY claude" ;;
+    *) echo "4241 ?? /bin/sh" ;;
+esac
+PS
+chmod +x "$fakebin/ps"
+terminal_app=/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal
+iterm_server="/Users/me/Library/Application Support/iTerm2/iTermServer-3.5.0"
+PATH="$fakebin:$PATH" FAKE_TTY=ttys042 FAKE_TOP=$terminal_app run hook.sh '{"session_id":"s20","hook_event_name":"SessionStart","cwd":"/Users/me/web"}'
+check "the host is the app up the process tree" com.apple.Terminal "$(field "$events/s20.json" .host)"
+check "the tty is the first one up the tree" ttys042 "$(field "$events/s20.json" .tty)"
+PATH="$fakebin:$PATH" FAKE_TTY='??' FAKE_TOP=$terminal_app run hook.sh '{"session_id":"s20","hook_event_name":"SessionStart","cwd":"/Users/me/web"}'
+check "a new lookup without a tty drops the old one" null "$(field "$events/s20.json" .tty)"
+PATH="$fakebin:$PATH" FAKE_TTY=ttys043 FAKE_TOP=$iterm_server TERM_PROGRAM=iTerm.app run hook.sh '{"session_id":"s21","hook_event_name":"SessionStart","cwd":"/Users/me/web"}'
+check "an iTerm2 shell under its server process runs in iTerm2" com.googlecode.iterm2 "$(field "$events/s21.json" .host)"
+check "an iTerm2 session keeps its tty" ttys043 "$(field "$events/s21.json" .tty)"
+PATH="$fakebin:$PATH" FAKE_TTY=ttys043 FAKE_TOP=$iterm_server TERM_PROGRAM='' run hook.sh '{"session_id":"s22","hook_event_name":"SessionStart","cwd":"/Users/me/web"}'
+check "a tree that ends outside any app has no host" null "$(field "$events/s22.json" .host)"
+check "nor a tty" null "$(field "$events/s22.json" .tty)"
+jq '.tty = "ttys999"' "$events/s7.json" >"$events/s7.tmpjson" && mv "$events/s7.tmpjson" "$events/s7.json"
+run hook.sh '{"session_id":"s7","hook_event_name":"UserPromptSubmit","cwd":"/Users/me/web"}'
+check "a known host keeps its tty" ttys999 "$(field "$events/s7.json" .tty)"
+jq '.tty = {"x": 1}' "$events/s7.json" >"$events/s7.tmpjson" && mv "$events/s7.tmpjson" "$events/s7.json"
+run hook.sh '{"session_id":"s7","hook_event_name":"Stop","cwd":"/Users/me/web","last_assistant_message":"ok"}'
+check "a kept tty the app could not read is dropped" null "$(field "$events/s7.json" .tty)"
+check "and the host stays" com.example.Terminal "$(field "$events/s7.json" .host)"
+
+# The tab scripts the app runs on a click: it calls their handler by name.
+for script in terminal-tab.applescript iterm-tab.applescript; do
+    check "$script defines selectTab(ttyName)" 1 "$(grep -c '^on selectTab(ttyName)$' "$script")"
+done
+osacompile -o "$CLAUDEBAR_DIR/terminal-tab.scpt" terminal-tab.applescript 2>/dev/null
+check "the Terminal tab script compiles" 0 "$?"
 check "SessionStart has no message" null "$(field "$events/s1.json" .message)"
 check "at is a number" number "$(field "$events/s1.json" '.at | type')"
 check "events folder is private" 700 "$(stat -f %Lp "$events")"

@@ -16,6 +16,7 @@ final class AppModel {
         static let language = "language"
         static let privateMode = "privateMode"
         static let sawHookEvent = "sawHookEvent"
+        static let jumpsToSessions = "jumpsToSessions"
     }
 
     /// One per Claude Code profile, the default one first.
@@ -39,6 +40,8 @@ final class AppModel {
     private(set) var statusLineRequested = false
     /// Lives here rather than in the view: Command Line Tools cannot expand `@State` (see ClaudeBarApp).
     var showsSettings = false
+    /// The whole session list instead of the most recent few, until the panel closes.
+    var showsAllSessions = false
 
     var soundsEnabled: Bool {
         didSet { defaults.set(soundsEnabled, forKey: Keys.sounds) }
@@ -53,6 +56,12 @@ final class AppModel {
 
     var threshold: Double {
         didSet { defaults.set(threshold, forKey: Keys.threshold) }
+    }
+
+    /// A click on a session, in the panel or on its banner, brings its app forward. Off until
+    /// turned on in Settings.
+    var jumpsToSessions: Bool {
+        didSet { defaults.set(jumpsToSessions, forKey: Keys.jumpsToSessions) }
     }
 
     var language: Language {
@@ -94,13 +103,16 @@ final class AppModel {
     @ObservationIgnored private var systemObservers: [NSObjectProtocol] = []
     @ObservationIgnored private let logger = Logger(subsystem: "local.claudebar", category: "data")
 
-    var panelSessions: PanelSessions { SessionList.panel(from: rows) }
+    var panelSessions: PanelSessions {
+        SessionList.panel(from: rows, limit: showsAllSessions ? .max : SessionList.recentLimit)
+    }
 
     init() {
         defaults.register(defaults: [Keys.sounds: true, Keys.banners: true, Keys.threshold: 80.0])
         soundsEnabled = defaults.bool(forKey: Keys.sounds)
         bannersEnabled = defaults.bool(forKey: Keys.banners)
         threshold = defaults.double(forKey: Keys.threshold)
+        jumpsToSessions = defaults.bool(forKey: Keys.jumpsToSessions)
         let language = defaults.string(forKey: Keys.language).flatMap(Language.init(rawValue:)) ?? Language.preferred()
         self.language = language
         texts = Texts(language)
@@ -108,6 +120,7 @@ final class AppModel {
         tracker = ThresholdTracker(alerted: Self.alerted(from: defaults))
         limitsFolder = RecordFolder(url: directory.limits)
         eventsFolder = RecordFolder(url: directory.events)
+        notifier.onOpenSession = { [weak self] id in self?.openSession(id) }
 
         // Reading the permission is instant; asking for it waits on the user, so the data
         // loads first. A threshold crossed before the very first answer gets only a sound.
@@ -160,7 +173,7 @@ final class AppModel {
                 logger.debug("No banner: \(record.host ?? "", privacy: .public) is in front")
             }
             notifier.announce(
-                id: "session:\(record.sessionID)",
+                id: NoticePolicy.noticeID(session: record.sessionID),
                 text: texts.sessionNotice(record, name: names[record.sessionID]),
                 sound: record.state == .done ? .done : .waiting,
                 soundsEnabled: soundsEnabled,
@@ -184,6 +197,7 @@ final class AppModel {
 
     func panelDidDisappear() {
         panelVisible = false
+        showsAllSessions = false
         panelTimer?.invalidate()
         panelTimer = nil
     }
@@ -215,6 +229,15 @@ final class AppModel {
             loginErrorDetail = error.localizedDescription
         }
         launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    /// For a banner click. The rows hold where each shown session runs, so a session gone since
+    /// leads nowhere. A click that launched ClaudeBar can come before the first read.
+    func openSession(_ id: String) {
+        guard jumpsToSessions else { return }
+        if rows.isEmpty { reload() }
+        guard let origin = rows.first(where: { $0.id == id })?.origin else { return }
+        SessionOpener.open(origin)
     }
 
     func requestStatusLine() {

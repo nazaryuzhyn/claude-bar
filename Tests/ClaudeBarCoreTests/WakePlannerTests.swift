@@ -58,4 +58,13 @@ struct NoticePolicyTests {
         #expect(NoticePolicy.showsBanner(host: nil, frontmost: "com.jetbrains.PhpStorm"))
         #expect(NoticePolicy.showsBanner(host: "com.jetbrains.PhpStorm", frontmost: nil))
     }
+
+    @Test func aSessionsBannerLeadsBackToTheSession() {
+        #expect(NoticePolicy.session(ofNoticeID: NoticePolicy.noticeID(session: "abc-1")) == "abc-1")
+    }
+
+    @Test func otherBannersLeadToNoSession() {
+        #expect(NoticePolicy.session(ofNoticeID: "threshold:fiveHour:1760360000") == nil)
+        #expect(NoticePolicy.session(ofNoticeID: "test") == nil)
+    }
 }

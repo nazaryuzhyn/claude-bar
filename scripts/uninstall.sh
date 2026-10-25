@@ -10,7 +10,8 @@ if pgrep -x ClaudeBar >/dev/null; then
 fi
 rm -rf "$HOME/Applications/ClaudeBar.app"
 rm -rf "$HOME/Library/Application Support/ClaudeBar"
-echo "Removed ~/Applications/ClaudeBar.app and ~/Library/Application Support/ClaudeBar"
+rm -f "$HOME/Library/Application Scripts/local.claudebar.menubar/"{terminal,iterm}-tab.applescript
+echo "Removed ~/Applications/ClaudeBar.app, ~/Library/Application Support/ClaudeBar and the tab scripts"
 
 cat <<'EOF'
 

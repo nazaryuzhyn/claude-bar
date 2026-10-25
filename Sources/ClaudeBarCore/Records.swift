@@ -70,6 +70,8 @@ public struct EventRecord: Decodable, Sendable, Equatable {
     public let at: Date
     /// Bundle id of the app the session runs in, such as `com.jetbrains.PhpStorm`.
     public let host: String?
+    /// The terminal Claude Code runs on, such as `ttys003`; in Terminal and iTerm2 it names the tab.
+    public var tty: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case sessionID = "session_id"
@@ -80,12 +82,18 @@ public struct EventRecord: Decodable, Sendable, Equatable {
         case event
         case at
         case host
+        case tty
     }
 }
 
 extension EventRecord {
     /// Without anything Claude wrote or titled, for private mode: the folder then names the session.
     public var redacted: EventRecord {
-        EventRecord(sessionID: sessionID, state: state, cwd: cwd, title: nil, message: nil, event: event, at: at, host: host)
+        EventRecord(sessionID: sessionID, state: state, cwd: cwd, title: nil, message: nil, event: event, at: at, host: host, tty: tty)
+    }
+
+    /// Where a click on the session leads; unknown without the app.
+    public var origin: SessionOrigin? {
+        host.map { SessionOrigin(host: $0, tty: tty) }
     }
 }
