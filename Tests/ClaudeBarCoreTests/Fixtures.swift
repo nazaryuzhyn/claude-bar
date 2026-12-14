@@ -15,14 +15,16 @@ func limits(
     dayStartCost: Double = 0,
     sessionName: String? = nil,
     configDir: String? = nil,
-    answered: Bool? = nil
+    answered: Bool? = nil,
+    limitsAt: Date? = nil
 ) -> LimitsRecord {
     let rateLimits: RateLimits? = fiveHour == nil && sevenDay == nil ? nil : RateLimits(
         fiveHour: fiveHour.map { LimitWindow(usedPercentage: $0.0, resetsAt: $0.1) },
         sevenDay: sevenDay.map { LimitWindow(usedPercentage: $0.0, resetsAt: $0.1) }
     )
     return LimitsRecord(sessionID: session, observedAt: observedAt, rateLimits: rateLimits, cost: cost, day: day,
-                        dayStartCost: dayStartCost, sessionName: sessionName, configDir: configDir, answered: answered)
+                        dayStartCost: dayStartCost, sessionName: sessionName, configDir: configDir, answered: answered,
+                        limitsAt: limitsAt)
 }
 
 func event(

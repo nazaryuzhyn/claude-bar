@@ -59,6 +59,16 @@ record=$(jq -c -e --arg previous "$previous" --argjson private "$private" --arg 
         config_dir: (if $config_dir == "" then null else $config_dir end),
         # Limits come only after the first API response, so until then their absence says nothing.
         answered: (if ($payload.cost.total_api_duration_ms | number) > 0 then true else null end),
+        # When these limits were current. An idle session keeps sending the figures of its last
+        # API response, and only a response moves the cost. Figures first seen here are no older
+        # than the time the session has been running.
+        limits_at: (
+            if ($previous.limits_at | type) == "number" then
+                (if ($previous.cost | number) == $cost then ($previous.limits_at | floor) else $now end)
+            elif ($payload.cost.total_duration_ms | type) == "number" then
+                $now - ($payload.cost.total_duration_ms / 1000 | floor)
+            else null end
+        ),
         rate_limits: (
             { five_hour: $payload.rate_limits.five_hour, seven_day: $payload.rate_limits.seven_day }
             # A window without both numbers has not started or is incomplete: leave it out.
@@ -74,11 +84,12 @@ record=$(jq -c -e --arg previous "$previous" --argjson private "$private" --arg 
     | if .session_name == null then del(.session_name) else . end
     | if .config_dir == null then del(.config_dir) else . end
     | if .answered == null then del(.answered) else . end
+    | if .limits_at == null then del(.limits_at) else . end
     # The status line refreshes many times a minute and every write wakes ClaudeBar. A record
     # that differs only in time and cost waits until the next refresh a minute or more after
     # the last write; until then the stored cost stays behind.
     | if ($previous.observed_at | number) > $now - 60
-        and del(.observed_at, .cost) == ($previous | del(.observed_at, .cost))
+        and del(.observed_at, .cost, .limits_at) == ($previous | del(.observed_at, .cost, .limits_at))
       then empty else . end
 ' <<<"$payload") || exit 0
 

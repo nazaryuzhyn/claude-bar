@@ -117,18 +117,22 @@ public enum LimitsAggregator {
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
-    /// Usage only grows within a window, but a session's file can be rewritten later with the
-    /// figures that session got earlier. So among the readings of the latest window the highest wins.
+    /// A reset available in Claude Code lowers usage within the same window, and an idle session's
+    /// file is rewritten with the figures of its last API response, so the most recent reading wins.
     private static func status(of kind: WindowKind, in records: [LimitsRecord], now: Date) -> WindowStatus? {
-        let readings = records.compactMap { record -> WindowReading? in
+        let readings = records.compactMap { record -> (reading: WindowReading, currentAt: Date)? in
             guard let window = window(kind, of: record) else { return nil }
             let used = min(max(window.usedPercentage, 0), 100)
-            return WindowReading(kind: kind, usedPercentage: used, resetsAt: window.resetsAt, observedAt: record.observedAt)
+            let reading = WindowReading(kind: kind, usedPercentage: used, resetsAt: window.resetsAt, observedAt: record.observedAt)
+            return (reading, record.limitsAt ?? .distantPast)
         }
-        guard let latestReset = readings.map(\.resetsAt).max(),
+        guard let latestReset = readings.map(\.reading.resetsAt).max(),
               let best = readings
-                  .filter({ latestReset.timeIntervalSince($0.resetsAt) < WindowKind.sameWindowTolerance })
-                  .max(by: { ($0.usedPercentage, $0.observedAt) < ($1.usedPercentage, $1.observedAt) })
+                  .filter({ latestReset.timeIntervalSince($0.reading.resetsAt) < WindowKind.sameWindowTolerance })
+                  .max(by: {
+                      ($0.currentAt, $0.reading.usedPercentage, $0.reading.observedAt)
+                          < ($1.currentAt, $1.reading.usedPercentage, $1.reading.observedAt)
+                  })?.reading
         else { return nil }
         return best.resetsAt <= now ? .resetPassed(at: best.resetsAt) : .current(best)
     }

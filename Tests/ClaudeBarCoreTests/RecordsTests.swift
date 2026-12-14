@@ -52,6 +52,18 @@ struct RecordsTests {
         #expect(record.answered == true)
     }
 
+    @Test func limitsRecordKnowsWhenItsLimitsWereCurrent() throws {
+        let stamped = try decode(LimitsRecord.self, """
+        {"session_id": "abc", "observed_at": 1760352000, "cost": 0, "day": "2026-10-13", "day_start_cost": 0, "limits_at": 1760351000}
+        """)
+        let older = try decode(LimitsRecord.self, """
+        {"session_id": "abc", "observed_at": 1760352000, "cost": 0, "day": "2026-10-13", "day_start_cost": 0}
+        """)
+
+        #expect(stamped.limitsAt == Date(timeIntervalSince1970: 1_760_351_000))
+        #expect(older.limitsAt == nil)
+    }
+
     @Test func redactedDropsWhatClaudeWroteOrTitled() {
         let record = event("a", .done, cwd: "/x/web", title: "Secret plan", message: "Secret answer").redacted
 

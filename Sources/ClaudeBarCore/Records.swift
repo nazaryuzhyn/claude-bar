@@ -44,6 +44,9 @@ public struct LimitsRecord: Decodable, Sendable, Equatable {
     public var configDir: String? = nil
     /// Claude Code has had an API response in this session; rate limits never come before one.
     public var answered: Bool? = nil
+    /// When `rateLimits` were current: an idle session's file is rewritten with the figures of
+    /// its last API response. Absent in records of older bridges.
+    public var limitsAt: Date? = nil
 
     enum CodingKeys: String, CodingKey {
         case sessionID = "session_id"
@@ -55,6 +58,7 @@ public struct LimitsRecord: Decodable, Sendable, Equatable {
         case sessionName = "session_name"
         case configDir = "config_dir"
         case answered
+        case limitsAt = "limits_at"
     }
 }
 

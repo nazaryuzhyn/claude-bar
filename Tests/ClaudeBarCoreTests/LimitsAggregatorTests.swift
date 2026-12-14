@@ -28,15 +28,56 @@ struct LimitsAggregatorTests {
     }
 
     @Test func aSessionRewritingOlderFiguresDoesNotLowerTheWindow() {
-        let reset = noon.adding(hours: 2)
+        let reset = noon.adding(hours: 50)
         let records = [
-            limits("busy", observedAt: noon.adding(minutes: -5), fiveHour: (30, reset)),
-            limits("idle", observedAt: noon, fiveHour: (19, reset)),
+            limits("busy", observedAt: noon.adding(minutes: -5), sevenDay: (30, reset), limitsAt: noon.adding(minutes: -5)),
+            limits("idle", observedAt: noon, sevenDay: (19, reset), limitsAt: noon.adding(hours: -72)),
         ]
 
         let summary = LimitsAggregator.summarize(records, now: noon, timeZone: kyiv)
 
-        #expect(summary.fiveHour == .current(WindowReading(kind: .fiveHour, usedPercentage: 30, resetsAt: reset, observedAt: noon.adding(minutes: -5))))
+        #expect(summary.sevenDay == .current(WindowReading(kind: .sevenDay, usedPercentage: 30, resetsAt: reset, observedAt: noon.adding(minutes: -5))))
+    }
+
+    @Test func aResetLowersTheWindowOnceANewerReadingShowsIt() {
+        let reset = noon.adding(hours: 50)
+        let records = [
+            limits("before", observedAt: noon.adding(minutes: -9), sevenDay: (98, reset), limitsAt: noon.adding(minutes: -9)),
+            limits("after", observedAt: noon.adding(minutes: -1), sevenDay: (72, reset), limitsAt: noon.adding(minutes: -1)),
+        ]
+
+        let summary = LimitsAggregator.summarize(records, now: noon, timeZone: kyiv)
+
+        #expect(summary.sevenDay == .current(WindowReading(kind: .sevenDay, usedPercentage: 72, resetsAt: reset, observedAt: noon.adding(minutes: -1))))
+    }
+
+    @Test func aReadingOfUnknownTimeCountsAsTheOldest() {
+        let reset = noon.adding(hours: 50)
+        let olderBridge = [
+            limits("a", observedAt: noon, sevenDay: (98, reset)),
+            limits("b", observedAt: noon.adding(minutes: -1), sevenDay: (60, reset)),
+        ]
+
+        let unknownOnly = LimitsAggregator.summarize(olderBridge, now: noon, timeZone: kyiv)
+        let withKnown = LimitsAggregator.summarize(
+            olderBridge + [limits("c", observedAt: noon.adding(hours: -1), sevenDay: (72, reset), limitsAt: noon.adding(hours: -1))],
+            now: noon, timeZone: kyiv
+        )
+
+        #expect(unknownOnly.sevenDay == .current(WindowReading(kind: .sevenDay, usedPercentage: 98, resetsAt: reset, observedAt: noon)))
+        #expect(withKnown.sevenDay == .current(WindowReading(kind: .sevenDay, usedPercentage: 72, resetsAt: reset, observedAt: noon.adding(hours: -1))))
+    }
+
+    @Test func equallyRecentReadingsGiveTheHighest() {
+        let reset = noon.adding(hours: 2)
+        let records = [
+            limits("a", fiveHour: (40, reset), limitsAt: noon),
+            limits("b", fiveHour: (41, reset), limitsAt: noon),
+        ]
+
+        let summary = LimitsAggregator.summarize(records, now: noon, timeZone: kyiv)
+
+        #expect(summary.fiveHour == .current(WindowReading(kind: .fiveHour, usedPercentage: 41, resetsAt: reset, observedAt: noon)))
     }
 
     @Test func readingsOfAnEarlierWindowAreLeftOut() {
