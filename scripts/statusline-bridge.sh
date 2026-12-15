@@ -59,15 +59,13 @@ record=$(jq -c -e --arg previous "$previous" --argjson private "$private" --arg 
         config_dir: (if $config_dir == "" then null else $config_dir end),
         # Limits come only after the first API response, so until then their absence says nothing.
         answered: (if ($payload.cost.total_api_duration_ms | number) > 0 then true else null end),
-        # When these limits were current. An idle session keeps sending the figures of its last
-        # API response, and only a response moves the cost. Figures first seen here are no older
-        # than the time the session has been running.
+        # When these limits were current: the last request of the main conversation, `ttl` before
+        # its prompt cache goes cold. A change of cost cannot tell: the write-skip below leaves the
+        # stored cost behind, and the refresh at cache expiry then looks like a new response.
         limits_at: (
-            if ($previous.limits_at | type) == "number" then
-                (if ($previous.cost | number) == $cost then ($previous.limits_at | floor) else $now end)
-            elif ($payload.cost.total_duration_ms | type) == "number" then
-                $now - ($payload.cost.total_duration_ms / 1000 | floor)
-            else null end
+            ($payload.prompt_cache | if type == "object" then . else {} end) as $cache
+            | {"5m": 300, "1h": 3600}[$cache.ttl | tostring] as $ttl
+            | if ($cache.expires_at | type) == "number" and $ttl != null then ($cache.expires_at | floor) - $ttl else null end
         ),
         rate_limits: (
             { five_hour: $payload.rate_limits.five_hour, seven_day: $payload.rate_limits.seven_day }

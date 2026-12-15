@@ -291,7 +291,7 @@ run statusline-bridge.sh '{"session_id":"s3","rate_limits":{"five_hour":{"used_p
 check "a window without a reset is left out" '["seven_day"]' "$(field "$limits/s3.json" '.rate_limits | keys | tojson')"
 check "missing cost counts as 0" 0 "$(field "$limits/s3.json" .cost)"
 
-steady='{"session_id":"s8","session_name":"Steady","cost":{"total_cost_usd":1,"total_duration_ms":60000},"rate_limits":{"five_hour":{"used_percentage":30,"resets_at":1791900000}}}'
+steady='{"session_id":"s8","session_name":"Steady","cost":{"total_cost_usd":1},"prompt_cache":{"ttl":"1h","expires_at":1791800000},"rate_limits":{"five_hour":{"used_percentage":30,"resets_at":1791900000}}}'
 observed_ago() {
     jq --argjson at $(($(date +%s) - $1)) '.observed_at = $at' "$limits/s8.json" >"$limits/s8.tmpjson" && mv "$limits/s8.tmpjson" "$limits/s8.json"
     marker=$(field "$limits/s8.json" .observed_at)
@@ -299,8 +299,8 @@ observed_ago() {
 run statusline-bridge.sh "$steady"
 observed_ago 10
 before=$(stat -f %Fm "$limits")
-run statusline-bridge.sh "$(jq -c '.cost.total_cost_usd = 2' <<<"$steady")"
-check "only a new cost within a minute leaves the file alone" "$marker" "$(field "$limits/s8.json" .observed_at)"
+run statusline-bridge.sh "$(jq -c '.cost.total_cost_usd = 2 | .prompt_cache.expires_at += 20' <<<"$steady")"
+check "only a new cost and request within a minute leave the file alone" "$marker" "$(field "$limits/s8.json" .observed_at)"
 check "a skipped write leaves the limits folder untouched" "$before" "$(stat -f %Fm "$limits")"
 check "the skipped write keeps the old cost" 1 "$(field "$limits/s8.json" .cost)"
 run statusline-bridge.sh "$(jq -c '.rate_limits.five_hour.used_percentage = 31' <<<"$steady")"
@@ -348,22 +348,22 @@ check "no answer yet is not recorded" false "$(field "$limits/s16.json" 'has("an
 run statusline-bridge.sh '{"session_id":"s16","cost":{"total_cost_usd":0.2,"total_api_duration_ms":2300}}'
 check "the first answer is recorded" true "$(field "$limits/s16.json" .answered)"
 
-week='"rate_limits":{"seven_day":{"used_percentage":98,"resets_at":1797303600}}'
-rewind() {
-    jq "$1 | .observed_at -= 120" "$limits/s18.json" >"$limits/s18.tmpjson" && mv "$limits/s18.tmpjson" "$limits/s18.json"
-}
-run statusline-bridge.sh "{\"session_id\":\"s18\",\"cost\":{\"total_cost_usd\":1,\"total_duration_ms\":3600000},$week}"
-check "figures first seen are no older than the session's running time" 3600 "$(field "$limits/s18.json" '.observed_at - .limits_at')"
-rewind '.limits_at = 1700000000'
-run statusline-bridge.sh "{\"session_id\":\"s18\",\"cost\":{\"total_cost_usd\":1,\"total_duration_ms\":3700000},$week}"
-check "an idle session keeps the time of its figures" 1700000000 "$(field "$limits/s18.json" .limits_at)"
-run statusline-bridge.sh "{\"session_id\":\"s18\",\"cost\":{\"total_cost_usd\":1.5,\"total_duration_ms\":3760000},${week/98/72}}"
-check "a new API response makes its figures current" true "$(field "$limits/s18.json" '.limits_at == .observed_at')"
-rewind '.limits_at = "1700000000"'
-run statusline-bridge.sh "{\"session_id\":\"s18\",\"cost\":{\"total_cost_usd\":1.5,\"total_duration_ms\":3800000},${week/98/72}}"
-check "a time that is not a number counts as unknown" 3800 "$(field "$limits/s18.json" '.observed_at - .limits_at')"
-run statusline-bridge.sh '{"session_id":"s19","cost":{"total_cost_usd":1}}'
-check "without the running time the figures' time is left out" false "$(field "$limits/s19.json" 'has("limits_at")')"
+week='"rate_limits":{"seven_day":{"used_percentage":86,"resets_at":1797303600}}'
+cache() { printf '"prompt_cache":{"ttl":"%s","expires_at":%s}' "$1" "$2"; }
+run statusline-bridge.sh "{\"session_id\":\"s18\",\"cost\":{\"total_cost_usd\":1,\"total_duration_ms\":600000},$(cache 1h 1797000000),$week}"
+check "the figures date from the last request, an hour before the cache goes cold" 1796996400 "$(field "$limits/s18.json" .limits_at)"
+run statusline-bridge.sh "{\"session_id\":\"s18\",\"cost\":{\"total_cost_usd\":1.2,\"total_duration_ms\":600000},$(cache 1h 1797000010),$week}"
+check "a new request with the same figures within a minute is not written" 1796996400 "$(field "$limits/s18.json" .limits_at)"
+jq '.observed_at -= 3600' "$limits/s18.json" >"$limits/s18.tmpjson" && mv "$limits/s18.tmpjson" "$limits/s18.json"
+run statusline-bridge.sh "{\"session_id\":\"s18\",\"cost\":{\"total_cost_usd\":1.2,\"total_duration_ms\":600000},$(cache 1h 1797000010),$week}"
+check "a refresh an hour after a skipped write keeps the time of the last request" 1796996410 "$(field "$limits/s18.json" .limits_at)"
+run statusline-bridge.sh "{\"session_id\":\"s18\",\"cost\":{\"total_cost_usd\":1.3,\"total_duration_ms\":600000},$(cache 5m 1797000500.7),${week/86/87}}"
+check "a five-minute cache dates the figures five minutes back" 1797000200 "$(field "$limits/s18.json" .limits_at)"
+for data in '"prompt_cache":{"ttl":"1h","expires_at":null}' '"prompt_cache":{"ttl":"10m","expires_at":1797000000}' '"prompt_cache":"warm"' '"model":{}'; do
+    run statusline-bridge.sh "{\"session_id\":\"s19\",\"cost\":{\"total_cost_usd\":1},$data}"
+    check "without a cache time the figures' time is left out ($data)" false "$(field "$limits/s19.json" 'has("limits_at")')"
+    rm -f "$limits/s19.json"
+done
 
 mkfifo "$limits/s17.json"
 printf '%s' '{"session_id":"s17","cost":{"total_cost_usd":1}}' | perl -e 'alarm 5; exec @ARGV' ./statusline-bridge.sh >/dev/null 2>&1
